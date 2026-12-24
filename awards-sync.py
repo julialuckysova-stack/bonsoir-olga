@@ -12,10 +12,40 @@ CATEGORIES = {
 'Q3774974':['sundance','Гран-при жюри — драма США'], 'Q969394':['sundance','Гран-при жюри — мировая драма']}
 EVENTS={'Q19020':'oscar','Q16913666':'oscar','Q1011547':'globe','Q1044427':'emmy','Q732997':'bafta','Q42369':'cannes','Q49024':'venice','Q130871':'berlin','Q7585305':'critics','Q189887':'sundance'}
 # The César series has separate annual instances; resolve exact entity from its label or known article.
+# QLever is a public mirror of the same CC0 Wikidata dataset. Use it if
+# Wikidata Query Service is overloaded, without hammering a rate-limited service.
+PREFIXES = """PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX p: <http://www.wikidata.org/prop/>
+PREFIX ps: <http://www.wikidata.org/prop/statement/>
+PREFIX psv: <http://www.wikidata.org/prop/statement/value/>
+PREFIX pq: <http://www.wikidata.org/prop/qualifier/>
+PREFIX wikibase: <http://wikiba.se/ontology#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX schema: <http://schema.org/>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+"""
+ENDPOINTS = ('https://query.wikidata.org/sparql?', 'https://qlever.cs.uni-freiburg.de/api/wikidata?')
+blocked = set()
+prefer_mirror = False
 def query(q):
- u='https://query.wikidata.org/sparql?'+urllib.parse.urlencode({'query':q,'format':'json'})
- req=urllib.request.Request(u,headers={'User-Agent':'BonsoirOlga/1.0 (personal noncommercial cinema catalogue; daily refresh)','Accept':'application/sparql-results+json'})
- with urllib.request.urlopen(req,timeout=85) as r: return json.load(r)['results']['bindings']
+ global prefer_mirror
+ errors=[]
+ order = (1,0) if prefer_mirror else (0,1)
+ for idx in order:
+  if idx in blocked: continue
+  try:
+   u=ENDPOINTS[idx]+urllib.parse.urlencode({'query':PREFIXES+q,'format':'json'})
+   req=urllib.request.Request(u,headers={'User-Agent':'BonsoirOlga/1.0 (personal noncommercial cinema catalogue; daily refresh)','Accept':'application/sparql-results+json'})
+   with urllib.request.urlopen(req,timeout=45) as r: rows=json.load(r)['results']['bindings']
+   if not isinstance(rows,list): raise ValueError('invalid result')
+   prefer_mirror = idx == 1
+   return rows
+  except Exception as e:
+   errors.append(str(e))
+   if getattr(e,'code',None)==429: blocked.add(idx)
+   if idx==0: prefer_mirror=True
+ raise RuntimeError('Wikidata and public mirror unavailable: '+'; '.join(errors))
 def val(b,k): return b.get(k,{}).get('value','')
 def qid(s): return s.rsplit('/',1)[-1]
 def yr(s):

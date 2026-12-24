@@ -49,11 +49,14 @@ async function refreshTV(){
 }
 await refreshTV();
 
-// Tennis schedule and match snapshot: same free daily workflow.
-await import("./tennis-sync.mjs");
+// Run tennis in a separate process: its graceful exit on an unavailable feed
+// must never terminate this shared refresh before the awards archive runs.
+const {execFileSync}=await import('node:child_process');
+try {
+ execFileSync(process.execPath,['tennis-sync.mjs'],{stdio:'inherit',timeout:540000});
+} catch(e) { console.warn('Tennis refresh unavailable; preserving previous snapshot:',String(e)); }
 
 // Award archive and event calendar; keep cached results if an open source is unavailable.
 try {
- const {execFileSync}=await import('node:child_process');
  execFileSync('python3',['awards-sync.py'],{stdio:'inherit',timeout:240000});
 } catch(e) { console.warn('Awards refresh unavailable; preserving previous archive:',String(e)); }
