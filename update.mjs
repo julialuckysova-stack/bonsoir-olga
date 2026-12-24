@@ -48,3 +48,6 @@ async function refreshTV(){
  }catch(e){console.warn('Preserving last TV calendar:',String(e));if(!fs.existsSync(snapshotPath))throw e}
 }
 await refreshTV();
+
+// Tennis schedule and match snapshot: same free daily workflow.
+await import("./tennis-sync.mjs");
