@@ -11,6 +11,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       pages: read
@@ -20,8 +21,9 @@ jobs:
         if: github.event_name != 'push'
         run: |
           python3 catalogue_sync.py
+          python3 enrich_catalogue.py --limit 600 || echo "Metadata refresh temporarily unavailable; keeping existing metadata"
           node update.mjs
-          git add catalogue-extra.js -- *.json
+          git add catalogue-extra.js catalogue-details.js -- *.json
           if ! git diff --cached --quiet; then
             git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh catalogue and premieres'
             git push
@@ -29,7 +31,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir -p _site
-          cp index.html catalogue-extra.js .nojekyll *.webp *.json _site/
+          cp index.html catalogue-extra.js catalogue-details.js .nojekyll *.webp *.json _site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
