@@ -25,7 +25,7 @@ function card(i){let [,t,y,g]=data[i],s=state(i);return '<article class="card"><
 function rail(t,a){return a.length?'<section><div class="row"><h2>'+t+'</h2>'+(a.length>2?'<div class="flow"><button aria-label="Назад" onclick="shiftRail(this,-1)">⟵</button><button aria-label="Дальше" onclick="shiftRail(this,1)">⟶</button></div>':'')+'</div><div class="rail">'+a.slice(0,18).map(card).join('')+'</div></section>':''}
 function shiftRail(b,n){let e=b.closest('section').lastChild;e.scrollBy({left:n*e.clientWidth*.8,behavior:'smooth'})}
 let homeRows=null,homeHero=[],homePaused=false,homeLastHero=-1;
-function homeEligible(i){let x=data[i],s=state(i);return foreign(i)&&!s.done&&!s.skip&&!s.started&&!s.pos&&Number(x[2])>1900&&Number(x[2])<=new Date().getFullYear()&&x[3]&&!/Жанр не указан/.test(x[3])}
+function homeEligible(i){let x=data[i],s=state(i),m=x[13]||{},d=extraInfo(i);let title=(x[1]+' '+x[11]).toLowerCase(),summary=(m.summaryEn||d.summaryEn||'').toLowerCase();if(x[6]&&(/last week tonight|late night with|late show with|tonight show|daily show|jimmy kimmel live|talk show|ток[- ]?шоу|ночное шоу|события прошедшей недели|реалити[- ]?шоу/.test(title)||/talk show|late[- ]night show|panel show|game show|reality competition|satirical look at (the week in )?news/.test(summary)))return false;return foreign(i)&&!s.done&&!s.skip&&!s.started&&!s.pos&&Number(x[2])>1900&&Number(x[2])<=new Date().getFullYear()&&x[3]&&!/Жанр не указан/.test(x[3])}
 function homeRating(i){let x=data[i];return Number(x[8])||Number(x[13]?.mazeRating)||Number(extraInfo(i).rating)||0}
 function homeHasPoster(i){let x=data[i];return !!(x[9]||extraInfo(i).poster||/^\d+$/.test(x[0]))}
 function shuffleHome(a){a=a.slice();for(let j=a.length-1;j>0;j--){let k=Math.floor(Math.random()*(j+1));[a[j],a[k]]=[a[k],a[j]]}return a}
@@ -37,7 +37,7 @@ function homePool(){
 function newHero(pool=homePool(),avoid=new Set(homeHero)){
  let picked=[],seen=new Set(avoid);
  if(homeLastHero>=0)seen.add(homeLastHero);
- for(let type of [0,1,0,1,0,1]){let i=pool.find(j=>!seen.has(j)&&Number(data[j][6])===type&&homeEligible(j)&&homeHasPoster(j));
+ for(let type of [0,1,0,1,0,1]){let i=pool.find(j=>!seen.has(j)&&Number(data[j][6])===type&&homeEligible(j)&&homeHasPoster(j)&&(!type||/Драма|Детектив|Криминал|Триллер|Мелодрама|Фантастика|Приключения|Исторический|Фэнтези|Анимация/.test(data[j][3])));
  if(i===undefined)i=pool.find(j=>!seen.has(j)&&homeEligible(j));
  if(i!==undefined){picked.push(i);seen.add(i)}}
  if(!picked.length)picked=pool.filter(homeEligible).slice(0,6);
