@@ -1,22 +1,47 @@
-name: Calendar
+name: Cinema catalogue and Pages
 on:
-  workflow_dispatch:
+  push:
+    branches: [main]
   schedule:
     - cron: '21 2 * * *'
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+  workflow_dispatch:
+concurrency:
+  group: bonsoir-olga-pages
+  cancel-in-progress: false
 jobs:
-  refresh:
+  build:
     runs-on: ubuntu-latest
-    environment: github-pages
+    permissions:
+      contents: write
+      pages: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: node update.mjs
+      - name: Refresh catalogue and premieres
+        if: github.event_name != 'push'
+        run: |
+          python3 catalogue_sync.py
+          node update.mjs
+          git add catalogue-extra.js -- *.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh catalogue and premieres'
+            git push
+          fi
+      - name: Prepare static site
+        run: |
+          mkdir -p _site
+          cp index.html catalogue-extra.js .nojekyll *.webp *.json _site/
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/deploy-pages@v4
+        id: deployment
