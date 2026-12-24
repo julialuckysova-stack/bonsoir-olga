@@ -1,0 +1,22 @@
+name: Calendar
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '21 2 * * *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node update.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - uses: actions/deploy-pages@v4
