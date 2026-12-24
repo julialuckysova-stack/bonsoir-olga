@@ -51,3 +51,9 @@ await refreshTV();
 
 // Tennis schedule and match snapshot: same free daily workflow.
 await import("./tennis-sync.mjs");
+
+// Award archive and event calendar; keep cached results if an open source is unavailable.
+try {
+ const {execFileSync}=await import('node:child_process');
+ execFileSync('python3',['awards-sync.py'],{stdio:'inherit',timeout:240000});
+} catch(e) { console.warn('Awards refresh unavailable; preserving previous archive:',String(e)); }
