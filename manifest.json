@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Bonsoir, Olga · Votre cinéma privé",
+  "short_name": "Bonsoir, Olga",
+  "description": "Личный кинотеатр Ольги",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#140f13",
+  "theme_color": "#451522",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
