@@ -96,13 +96,13 @@ def wiki_extract(rows,details):
     wanted={}
     for x in rows:
         meta=x[13] if len(x)>13 and isinstance(x[13],dict) else {}
-        d=details[x[0]];url=d.get('wiki') or meta.get('wiki')
+        d=details.setdefault(x[0],{});url=d.get('wiki') or meta.get('wiki')
         if d.get('summaryRu') or d.get('wikiChecked'):continue
         if not url or not url.startswith('https://ru.wikipedia.org/wiki/'):continue
         d['wiki']=url
         title=U.unquote(url.split('/wiki/',1)[1]).replace('_',' ')
         if title:wanted.setdefault(title,[]).append(x[0])
-    for batch in chunks(list(wanted),12):
+    for batch in chunks(list(wanted),8):
         params={'action':'query','format':'json','formatversion':'2','prop':'extracts','exintro':'1','explaintext':'1','exlimit':'max','exsentences':'4','titles':'|'.join(batch),'redirects':'1','maxlag':'5'}
         try:
             q=request('https://ru.wikipedia.org/w/api.php?'+U.urlencode(params),30).get('query',{})
@@ -112,6 +112,7 @@ def wiki_extract(rows,details):
                 t=title
                 for _ in range(3):t=redirects.get(t,t)
                 p=pages.get(t,{})
+                if not p:continue
                 s=re.sub(r'\s+',' ',p.get('extract','')).strip()
                 if len(s)>70:
                     if len(s)>850:s=s[:847].rsplit(' ',1)[0]+'…'
@@ -174,9 +175,60 @@ def maze_refresh(rows,details,limit,now):
             time.sleep(1.2) # under public TVmaze rate limit; do not bombard API
     if n:write(details)
     print('TVmaze supplemented:',n,flush=True)
+
+WATCH_QUERY="""SELECT ?item ?prop ?value ?kp ?imdb WHERE {
+ VALUES ?prop { wdt:P11682 wdt:P14727 wdt:P11606 wdt:P10173 }
+ ?item ?prop ?value. OPTIONAL {?item wdt:P2603 ?kp.} OPTIONAL {?item wdt:P345 ?imdb.}
+} LIMIT 30000"""
+WATCH_FORMATS={
+ 'P11682':('Иви','https://www.ivi.ru/watch/','[a-zA-Z0-9_-]+'),
+ 'P14727':('Okko','https://okko.tv/movie/','[a-zA-Z0-9_-]+'),
+ 'P11606':('Мосфильм','https://cinema.mosfilm.ru/films/','[1-9][0-9]*'),
+ 'P10173':('Смотрим','https://smotrim.ru/brand/','[1-9][0-9]*'),
+}
+def watch_refresh(rows,details,now,bindings=None):
+    """Match published provider identifiers by exact Wikidata/KP/IMDb identity.
+    Links are title pages, not evidence of a current free licence or playback."""
+    if bindings is None:bindings=sparql(WATCH_QUERY)
+    if not bindings:return 0
+    by_q={};by_k={};by_im={}
+    html=(ROOT/'index.html').read_text()
+    marker='const initialProviderLinks='
+    initial=json.JSONDecoder().raw_decode(html.split(marker,1)[1])[0] if marker in html else {}
+    for b in bindings:
+        q=qid(v(b,'item'));rule=WATCH_FORMATS.get(qid(v(b,'prop')));value=v(b,'value')
+        if not re.fullmatch(r'Q\d+',q) or not rule or not re.fullmatch(rule[2],value):continue
+        provider,base,_=rule
+        by_q.setdefault(q,{})[base+value]={'provider':provider,'url':base+value,'source':'Wikidata','checked':now}
+        for key,index in ((v(b,'kp'),by_k),(v(b,'imdb'),by_im)):
+            if key:index.setdefault(key,set()).add(q)
+    n=0
+    for row in rows:
+        i=row[0];meta=row[13] if len(row)>13 and isinstance(row[13],dict) else {};z=details.get(i,{})
+        q=z.get('qid') or meta.get('qid') or (i[2:] if i.startswith('wdQ') else '')
+        candidates=({q} if q else (by_k.get(i,set())|by_im.get(meta.get('imdb',''),set())))
+        if len(candidates)!=1:
+            if len(bindings)<30000 and (i in initial or z.get('providerLinks')):details.setdefault(i,{})['providerLinks']=[]
+            continue
+        links=by_q.get(next(iter(candidates)))
+        if not links:
+            if len(bindings)<30000 and (i in initial or z.get('providerLinks')):details.setdefault(i,{})['providerLinks']=[]
+            continue
+        # Do not construct movie links for series from a movie-only identifier.
+        filtered=[a for a in links.values() if not (row[6] and a['provider']=='Okko')]
+        if filtered:
+            z=details.setdefault(i,{})
+            z['providerLinks']=sorted(filtered,key=lambda a:(a['provider'],a['url']))
+            n+=1
+        elif i in initial or z.get('providerLinks'):details.setdefault(i,{})['providerLinks']=[]
+    print('Official provider pages:',n,flush=True)
+    return n
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--limit',type=int,default=600);parser.add_argument('--tv-limit',type=int,default=120);args=parser.parse_args()
     rows,d=read();now=dt.date.today().isoformat()
+    if watch_refresh(rows,d,now):write(d)
+    deadline=time.monotonic()+540
     recent=[x for x in rows[3564:] if x[2]>=str(dt.date.today().year-1)]
     # In-demand works with reliable identifiers first. Continue across the
     # entire catalogue over time, including titles with no picture yet.
@@ -196,6 +248,7 @@ def main():
                 todo.append(x);seen.add(i)
             if len(todo)>=args.limit:break
     for batch in chunks(todo,18):
+        if time.monotonic()>deadline:break
         kp=[x for x in batch if x[0].isdigit()]
         tt=[x for x in batch if not x[0].isdigit() and not x[0].startswith(('wdQ','tm'))]
         k=query_kp(kp);t=query_titles(tt)
@@ -212,8 +265,9 @@ def main():
         wiki_extract(batch,d);write(d)
         print('Metadata entries:',len(d),'processed:',len(batch),flush=True)
     # Retry a controlled set of missing extracts independently of SPARQL availability.
-    retry=[x for x in rows if x[0] in d and not d[x[0]].get('summaryRu') and not d[x[0]].get('wikiChecked') and (d[x[0]].get('wiki') or (len(x)>13 and x[13].get('wiki')))][:100]
-    if retry:wiki_extract(retry,d);write(d)
+    retry=[x for x in order if not d.get(x[0],{}).get('summaryRu') and not d.get(x[0],{}).get('wikiChecked') and (d.get(x[0],{}).get('wiki') or (len(x)>13 and x[13].get('wiki')))]
+    unique={x[0]:x for x in retry}
+    if unique:wiki_extract(list(unique.values())[:240],d);write(d)
     maze_refresh(rows,d,args.tv_limit,now)
     if not (ROOT/'catalogue-details.js').exists():write(d)
     print('Total enriched:',len(d),'Russian descriptions:',sum(bool(x.get('summaryRu')) for x in d.values()),'casts:',sum(bool(x.get('cast')) for x in d.values()),'additional posters:',sum(bool(x.get('poster')) for x in d.values()),flush=True)
