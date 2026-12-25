@@ -8,10 +8,20 @@ HEAD={'User-Agent':'BonsoirOlga/2.2 (non-commercial catalogue; https://julialuck
 PREFIX='PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> PREFIX schema: <http://schema.org/> PREFIX p: <http://www.wikidata.org/prop/> PREFIX psv: <http://www.wikidata.org/prop/statement/value/> PREFIX ps: <http://www.wikidata.org/prop/statement/> PREFIX pq: <http://www.wikidata.org/prop/qualifier/> PREFIX wikibase: <http://wikiba.se/ontology#> '
 def request(url,timeout=40):
     with R.urlopen(R.Request(url,headers=HEAD),timeout=timeout) as f:return json.load(f)
+# Public and mirror endpoints both expose the same CC0 data. A 429 disables
+# that endpoint for the rest of the run rather than retrying aggressively.
+SPARQL_ENDPOINTS=('https://qlever.cs.uni-freiburg.de/api/wikidata?','https://query.wikidata.org/sparql?')
+blocked=set()
 def sparql(q):
-    try:return request('https://qlever.cs.uni-freiburg.de/api/wikidata?'+U.urlencode({'query':PREFIX+q,'format':'json'}))['results']['bindings']
-    except Exception as e:
-        print('Wikidata source temporarily unavailable:',type(e).__name__,flush=True);return None
+    for url in SPARQL_ENDPOINTS:
+        if url in blocked:continue
+        try:
+            rows=request(url+U.urlencode({'query':PREFIX+q,'format':'json'}),45)['results']['bindings']
+            if isinstance(rows,list):return rows
+        except Exception as e:
+            if getattr(e,'code',None)==429:blocked.add(url)
+            print('Metadata source temporarily unavailable:',type(e).__name__,getattr(e,'code',''),flush=True)
+    return None
 def v(x,k):return x.get(k,{}).get('value','')
 def qid(value):return value.rsplit('/',1)[-1]
 def chunks(x,n):
@@ -87,6 +97,7 @@ def wiki_extract(rows,details):
     for x in rows:
         meta=x[13] if len(x)>13 and isinstance(x[13],dict) else {}
         d=details[x[0]];url=d.get('wiki') or meta.get('wiki')
+        if d.get('summaryRu') or d.get('wikiChecked'):continue
         if not url or not url.startswith('https://ru.wikipedia.org/wiki/'):continue
         d['wiki']=url
         title=U.unquote(url.split('/wiki/',1)[1]).replace('_',' ')
@@ -109,14 +120,70 @@ def wiki_extract(rows,details):
                 for i in wanted[title]:details[i]['wikiChecked']=True
         except Exception as e:print('Wikipedia batch skipped:',type(e).__name__,flush=True)
         time.sleep(.8)
+def maze_id(row):
+    m=row[13] if len(row)>13 and isinstance(row[13],dict) else {}
+    mid=m.get('mazeId') or (row[0][2:] if row[0].startswith('tm') else '')
+    return str(mid) if re.fullmatch(r'\d+',str(mid)) else ''
+def maze_detail(row):
+    mid=maze_id(row)
+    if not mid:return None
+    try:
+        x=request('https://api.tvmaze.com/shows/'+mid+'?embed=cast',22)
+        if str(x.get('id'))!=mid:return None
+        # The catalogue already stores an exact TVmaze identifier, not a title guess.
+        from html import unescape
+        summary=unescape(re.sub(r'<[^>]+>',' ',x.get('summary') or ''))
+        summary=re.sub(r'\s+',' ',summary).strip()
+        if len(summary)>900:summary=summary[:897].rsplit(' ',1)[0]+'…'
+        d={}
+        if summary:d['summaryEn']=summary
+        url=x.get('url') or ''
+        if url.startswith('https://www.tvmaze.com/shows/'):d['maze']=url
+        image=(x.get('image') or {}).get('medium')
+        if image and image.startswith('https://static.tvmaze.com/'):
+            d['poster']=image
+            if 'maze' in d:d['posterCredit']=d['maze']
+        cast=[]
+        for c in x.get('_embedded',{}).get('cast',[]):
+            name=(c.get('person') or {}).get('name')
+            if name and name not in cast:cast.append(name)
+            if len(cast)>=8:break
+        if cast:d['cast']=cast
+        duration=x.get('averageRuntime') or x.get('runtime')
+        if isinstance(duration,int) and 1<=duration<=600:d['runtime']=duration
+        if x.get('type'):d['mazeType']=x['type']
+        return d
+    except Exception as e:
+        print('TVmaze metadata skipped:',getattr(e,'code',type(e).__name__),flush=True)
+        return None
+def maze_refresh(rows,details,limit,now):
+    if limit<=0:return
+    # Prefer those with a missing poster, then missing cast/description.
+    todo=[r for r in rows if maze_id(r) and not details.get(r[0],{}).get('mazeChecked')]
+    todo.sort(key=lambda r:(bool(r[9] or details.get(r[0],{}).get('poster')),bool(details.get(r[0],{}).get('cast')), -int(r[2]) if str(r[2]).isdigit() else 0))
+    n=0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        for batch in chunks(todo[:limit],2):
+            for r,md in zip(batch,pool.map(maze_detail,batch)):
+                if md is None:continue
+                z=details.setdefault(r[0],{})
+                for k,val in md.items():
+                    if not z.get(k):z[k]=val
+                z['mazeChecked']=now;n+=1
+            if n and n%20==0:write(details)
+            time.sleep(1.2) # under public TVmaze rate limit; do not bombard API
+    if n:write(details)
+    print('TVmaze supplemented:',n,flush=True)
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--limit',type=int,default=500);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--limit',type=int,default=600);parser.add_argument('--tv-limit',type=int,default=120);args=parser.parse_args()
     rows,d=read();now=dt.date.today().isoformat()
     recent=[x for x in rows[3564:] if x[2]>=str(dt.date.today().year-1)]
-    # Initial favourites, recent works, then steady coverage from the catalogue.
-    order=rows[:34]+recent+rows[34:3564]+rows[3564:];seen=set()
+    # In-demand works with reliable identifiers first. Continue across the
+    # entire catalogue over time, including titles with no picture yet.
+    pictured=sorted([x for x in rows if x[9]],key=lambda r:float(r[8] or 0) if str(r[8] or 0).replace('.','',1).isdigit() else 0,reverse=True)
+    order=rows[:34]+recent+pictured+rows[34:3564]+rows[3564:];seen=set()
     todo=[]
-    for x in order:
+    for x in (order if args.limit>0 else []):
         i=x[0]
         if i not in seen and not d.get(i,{}).get('checked'):
             todo.append(x);seen.add(i)
@@ -128,22 +195,26 @@ def main():
             if i not in seen and d.get(i,{}).get('checked','')<cutoff:
                 todo.append(x);seen.add(i)
             if len(todo)>=args.limit:break
-    for batch in chunks(todo,100):
+    for batch in chunks(todo,50):
         kp=[x for x in batch if x[0].isdigit()]
         tt=[x for x in batch if not x[0].isdigit() and not x[0].startswith(('wdQ','tm'))]
         k=query_kp(kp);t=query_titles(tt)
-        if k is None or t is None:continue
-        ids={x[0]:x[0][2:] for x in batch if x[0].startswith('wdQ')};ids.update(k);ids.update(t)
+        ids={x[0]:x[0][2:] for x in batch if x[0].startswith('wdQ')};ids.update(k or {});ids.update(t or {})
         md=metadata(list(set(ids.values())))
-        if md is None:continue
         for x in batch:
-            i=x[0];z=d.setdefault(i,{});z.update(md.get(ids.get(i),{}));z['checked']=now
-            if i in ids:z['qid']=ids[i]
+            i=x[0];z=d.setdefault(i,{})
+            if md is not None and i in ids:
+                for key,value in md.get(ids[i],{}).items():
+                    if value and (not z.get(key) or key in ('qid',)):z[key]=value
+                z['qid']=ids[i];z['checked']=now
+            elif (i not in ids and ((i.isdigit() and k is not None) or (not i.startswith(('wdQ','tm')) and not i.isdigit() and t is not None) or i.startswith('tm'))):
+                z['checked']=now
         wiki_extract(batch,d);write(d)
         print('Metadata entries:',len(d),'processed:',len(batch),flush=True)
-    # Retry a small number of unreturned Wikipedia extracts on later runs.
-    retry=[x for x in rows if x[0] in d and d[x[0]].get('wiki') and not d[x[0]].get('wikiChecked')][:100]
+    # Retry a controlled set of missing extracts independently of SPARQL availability.
+    retry=[x for x in rows if x[0] in d and not d[x[0]].get('summaryRu') and not d[x[0]].get('wikiChecked') and (d[x[0]].get('wiki') or (len(x)>13 and x[13].get('wiki')))][:100]
     if retry:wiki_extract(retry,d);write(d)
+    maze_refresh(rows,d,args.tv_limit,now)
     if not (ROOT/'catalogue-details.js').exists():write(d)
-    print('Total enriched:',len(d),'Russian descriptions:',sum(bool(x.get('summaryRu')) for x in d.values()),flush=True)
+    print('Total enriched:',len(d),'Russian descriptions:',sum(bool(x.get('summaryRu')) for x in d.values()),'casts:',sum(bool(x.get('cast')) for x in d.values()),'additional posters:',sum(bool(x.get('poster')) for x in d.values()),flush=True)
 if __name__=='__main__':main()
