@@ -102,7 +102,7 @@ def wiki_extract(rows,details):
         d['wiki']=url
         title=U.unquote(url.split('/wiki/',1)[1]).replace('_',' ')
         if title:wanted.setdefault(title,[]).append(x[0])
-    for batch in chunks(list(wanted),20):
+    for batch in chunks(list(wanted),12):
         params={'action':'query','format':'json','formatversion':'2','prop':'extracts','exintro':'1','explaintext':'1','exlimit':'max','exsentences':'4','titles':'|'.join(batch),'redirects':'1','maxlag':'5'}
         try:
             q=request('https://ru.wikipedia.org/w/api.php?'+U.urlencode(params),30).get('query',{})
@@ -148,7 +148,7 @@ def maze_detail(row):
             name=(c.get('person') or {}).get('name')
             if name and name not in cast:cast.append(name)
             if len(cast)>=8:break
-        if cast:d['cast']=cast
+        if cast:d['mazeCast']=cast;d['cast']=cast
         duration=x.get('averageRuntime') or x.get('runtime')
         if isinstance(duration,int) and 1<=duration<=600:d['runtime']=duration
         if x.get('type'):d['mazeType']=x['type']
@@ -159,7 +159,7 @@ def maze_detail(row):
 def maze_refresh(rows,details,limit,now):
     if limit<=0:return
     # Prefer those with a missing poster, then missing cast/description.
-    todo=[r for r in rows if maze_id(r) and not details.get(r[0],{}).get('mazeChecked')]
+    todo=[r for r in rows if maze_id(r) and not details.get(r[0],{}).get('mazeOrderChecked')]
     todo.sort(key=lambda r:(bool(r[9] or details.get(r[0],{}).get('poster')),bool(details.get(r[0],{}).get('cast')), -int(r[2]) if str(r[2]).isdigit() else 0))
     n=0
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -169,7 +169,7 @@ def maze_refresh(rows,details,limit,now):
                 z=details.setdefault(r[0],{})
                 for k,val in md.items():
                     if not z.get(k):z[k]=val
-                z['mazeChecked']=now;n+=1
+                z['mazeChecked']=now;z['mazeOrderChecked']=now;n+=1
             if n and n%20==0:write(details)
             time.sleep(1.2) # under public TVmaze rate limit; do not bombard API
     if n:write(details)
@@ -195,7 +195,7 @@ def main():
             if i not in seen and d.get(i,{}).get('checked','')<cutoff:
                 todo.append(x);seen.add(i)
             if len(todo)>=args.limit:break
-    for batch in chunks(todo,50):
+    for batch in chunks(todo,18):
         kp=[x for x in batch if x[0].isdigit()]
         tt=[x for x in batch if not x[0].isdigit() and not x[0].startswith(('wdQ','tm'))]
         k=query_kp(kp);t=query_titles(tt)
