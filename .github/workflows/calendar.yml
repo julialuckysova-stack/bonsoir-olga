@@ -4,6 +4,7 @@ on:
     branches: [main]
   schedule:
     - cron: '21 2 * * *'
+    - cron: '37 11 * * *'
   workflow_dispatch:
 concurrency:
   group: bonsoir-olga-pages
@@ -18,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Refresh catalogue and premieres
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && github.event.schedule != '37 11 * * *'
         run: |
           python3 catalogue_sync.py
           python3 enrich_catalogue.py --limit 600 || echo "Metadata refresh temporarily unavailable; keeping existing metadata"
@@ -26,6 +27,16 @@ jobs:
           git add catalogue-extra.js catalogue-details.js -- *.json
           if ! git diff --cached --quiet; then
             git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh catalogue and premieres'
+            git push
+          fi
+      - name: Additional metadata-only refresh
+        if: github.event_name == 'schedule' && github.event.schedule == '37 11 * * *'
+        run: |
+          python3 bulk_metadata.py --seconds 420 --qid-limit 900 --wiki-limit 1000 --maze-pages 36 || echo "Keeping partial metadata progress"
+          node watch_audit.cjs
+          git add catalogue-details.js watch-report.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Enrich film and series metadata'
             git push
           fi
       - name: Prepare static site
