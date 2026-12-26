@@ -6,20 +6,25 @@ on:
     - cron: '21 2 * * *'
     - cron: '37 11 * * *'
   workflow_dispatch:
+    inputs:
+      tmdb_only:
+        description: Refresh only TMDB metadata
+        type: boolean
+        default: false
 concurrency:
   group: bonsoir-olga-pages
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: write
       pages: read
     steps:
       - uses: actions/checkout@v4
       - name: Refresh catalogue and premieres
-        if: github.event_name != 'push' && github.event.schedule != '37 11 * * *'
+        if: github.event_name != 'push' && github.event.schedule != '37 11 * * *' && !inputs.tmdb_only
         run: |
           python3 catalogue_sync.py
           python3 enrich_catalogue.py --limit 600 || echo "Metadata refresh temporarily unavailable; keeping existing metadata"
@@ -38,6 +43,22 @@ jobs:
           if ! git diff --cached --quiet; then
             git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Enrich film and series metadata'
             git push
+          fi
+      - name: Refresh TMDB metadata
+        if: github.event_name != 'push'
+        env:
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+        run: |
+          if [ -z "$TMDB_READ_TOKEN" ]; then
+            echo "TMDB is not configured; skipping."
+          else
+            python3 tmdb_sync.py --seconds 420 --limit 650
+            node watch_audit.cjs
+            git add index.html catalogue-details.js watch-report.json
+            if ! git diff --cached --quiet; then
+              git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Enrich metadata from TMDB'
+              git push
+            fi
           fi
       - name: Prepare static site
         run: |
