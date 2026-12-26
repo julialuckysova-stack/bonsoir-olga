@@ -286,4 +286,10 @@ def main():
     maze_refresh(rows,d,args.tv_limit,now)
     if not (ROOT/'catalogue-details.js').exists():write(d)
     print('Total enriched:',len(d),'Russian descriptions:',sum(bool(x.get('summaryRu')) for x in d.values()),'casts:',sum(bool(x.get('cast')) for x in d.values()),'additional posters:',sum(bool(x.get('poster')) for x in d.values()),flush=True)
-if __name__=='__main__':main()
+if __name__=='__main__':
+    try:main()
+    finally:
+        # Lightweight statistics for weekly reports; computed on GitHub, without AI.
+        import subprocess
+        try:subprocess.run(['node',str(ROOT/'watch_audit.cjs')],cwd=ROOT,check=True,timeout=60)
+        except Exception as e:print('Watch report retained:',e,flush=True)

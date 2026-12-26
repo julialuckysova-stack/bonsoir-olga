@@ -217,22 +217,23 @@ const freeKey=(t,y,tv)=>String(t).normalize('NFKC').toLowerCase().replaceAll('ё
 function playersFor(i){let id=data[i][0],list=[...(officialPlayers[id]||[]),...(freeSourceMap.get(id)?.players||[])],seen=new Set();return list.filter(v=>/^[a-f0-9]{32}$/.test(v[1])&&!seen.has(v[1])&&seen.add(v[1]))}
 function freeOptions(i){let id=data[i][0],list=[...(freeSourceMap.get(id)?.links||[]),...(freeDirect[id]||[])];return uniqueProviders(list)}
 function isFree(i){return !!(playersFor(i).length||freeOptions(i).some(v=>v[2]))}
-function sourceAvailable(i,source){return source==='rutube'?playersFor(i).length>0:freeOptions(i).some(v=>v[2]&&(source==='vk'?v[0]==='VK Видео':v[0]==='Tvigle'))}
+function sourceAvailable(i,source){return source==='rutube'?(playersFor(i).length>0||freeOptions(i).some(v=>v[2]&&v[0]==='RUTUBE')):freeOptions(i).some(v=>v[2]&&(source==='vk'?v[0]==='VK Видео':v[0]==='Tvigle'))}
 function ingestFreeSources(payload){
   let index=new Map(),add=(i)=>{let x=data[i],k=freeKey(x[1],x[2],x[6]);if(!index.has(k))index.set(k,[]);index.get(k).push(i)};
   all.forEach(add);
   let sources=payload?.sources||{};
-  for(let name of ['rutube','vk','tvigle']){
+  for(let name of ['rutube','vk','tvigle','rutube_foreign']){
     for(let entry of Object.values(sources[name]||{})){
       if(!entry||!entry.title||!/^\d{4}$/.test(entry.year))continue;
       let k=freeKey(entry.title,entry.year,entry.tv),candidates=index.get(k)||[];
       let row=entry.row;
       if(name==='rutube'||name==='vk')candidates=candidates.filter(i=>/Россия|СССР/.test(data[i][7]));
+      if(name==='rutube_foreign')candidates=candidates.filter(i=>foreign(i)&&data[i][0]===entry.cardId);
       if(name==='tvigle'&&row?.[7]){let countries=row[7].split(', ');candidates=candidates.filter(i=>!data[i][7]||countries.some(c=>data[i][7].split(', ').includes(c)))}
       if(!candidates.length&&Array.isArray(row)&&row.length>=12&&row[0]&&typeof row[7]==='string'&&!data.some(x=>x[0]===row[0])&&(!index.has(k)||name!=='tvigle')){
         let i=data.length;data.push(row);all.push(i);add(i);candidates=[i];
       }
-      let links=(entry.links||[]).filter(v=>v[2]&&((name==='vk'&&v[0]==='VK Видео'&&/^https:\/\/vkvideo\.ru\/video-\d+_\d+$/.test(v[1]))||(name==='tvigle'&&v[0]==='Tvigle'&&/^https:\/\/www\.tvigle\.ru\/video\/[a-z0-9-]+\/$/.test(v[1]))));
+      let links=(entry.links||[]).filter(v=>v[2]&&((name==='vk'&&v[0]==='VK Видео'&&/^https:\/\/vkvideo\.ru\/video-\d+_\d+$/.test(v[1]))||(name==='tvigle'&&v[0]==='Tvigle'&&/^https:\/\/www\.tvigle\.ru\/video\/[a-z0-9-]+\/$/.test(v[1]))||(name==='rutube_foreign'&&v[0]==='RUTUBE'&&/^https:\/\/rutube\.ru\/video\/[a-f0-9]{32}\/$/.test(v[1]))));
       let players=name==='rutube'?(entry.players||[]).filter(v=>/^[a-f0-9]{32}$/.test(v[1])):[];
       // One full-film recording per film, unless the original hand-reviewed card lists parts.
       if(players.length>1)players=players.sort((a,b)=>({'4K':2,'Full HD':1}[b[2]]||0)-({'4K':2,'Full HD':1}[a[2]]||0)).slice(0,1);
