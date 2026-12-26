@@ -237,6 +237,10 @@ def watch_refresh(rows,details,now,bindings=None):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--limit',type=int,default=600);parser.add_argument('--tv-limit',type=int,default=120);args=parser.parse_args()
+    try:
+        import free_sources
+        free_sources.main()
+    except Exception as e: print("Free viewing refresh retained:",e,flush=True)
     rows,d=read();now=dt.date.today().isoformat()
     if watch_refresh(rows,d,now):write(d)
     deadline=time.monotonic()+540
