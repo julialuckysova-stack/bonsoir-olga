@@ -159,12 +159,24 @@ def maze_detail(row):
     except Exception as e:
         print('TVmaze metadata skipped:',getattr(e,'code',type(e).__name__),flush=True)
         return None
-def maze_refresh(rows,details,limit,now):
+def free_catalogue_rows(rows):
+    """Prioritise cards with verified free offers so evening filters become more useful."""
+    from free_sources import key
+    payload=json.loads((ROOT/'free-watch.json').read_text()) if (ROOT/'free-watch.json').exists() else {}
+    entries=[entry for source in payload.get('sources',{}).values() for entry in source.values() if entry.get('players') or any(len(v)>2 and v[2] is True for v in entry.get('links',[]))]
+    keys={key(e['title'],e['year'],int(bool(e.get('tv')))) for e in entries if e.get('title') and e.get('year')}
+    ids={r[0] for r in rows}; existing={key(r[1],r[2],int(bool(r[6]))) for r in rows}
+    for e in entries:
+        r=e.get('row')
+        if isinstance(r,list) and len(r)>=12 and r[7] and any(c.strip() not in ('Россия','СССР') for c in r[7].split(',')) and r[0] not in ids and key(r[1],r[2],int(bool(r[6]))) not in existing:
+            rows.append(r);ids.add(r[0]);existing.add(key(r[1],r[2],int(bool(r[6]))))
+    return {r[0] for r in rows if key(r[1],r[2],int(bool(r[6]))) in keys and r[7] and any(c.strip() not in ('Россия','СССР') for c in r[7].split(','))}
+def maze_refresh(rows,details,limit,now,priority=None):
     if limit<=0:return
     # Prefer those with a missing poster, then missing cast/description.
     cutoff=(dt.date.today()-dt.timedelta(days=180)).isoformat()
     todo=[r for r in rows if maze_id(r) and details.get(r[0],{}).get('mazeOrderChecked','')<cutoff]
-    todo.sort(key=lambda r:(bool(r[9] or details.get(r[0],{}).get('poster')),bool(details.get(r[0],{}).get('cast')), -int(r[2]) if str(r[2]).isdigit() else 0))
+    todo.sort(key=lambda r:(r[0] not in (priority or set()),bool(details.get(r[0],{}).get('runtime')),bool(r[9] or details.get(r[0],{}).get('poster')),bool(details.get(r[0],{}).get('cast')), -int(r[2]) if str(r[2]).isdigit() else 0))
     n=0; deadline=time.monotonic()+240
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         for batch in chunks(todo[:limit],2):
@@ -242,13 +254,16 @@ def main():
         free_sources.main()
     except Exception as e: print("Free viewing refresh retained:",e,flush=True)
     rows,d=read();now=dt.date.today().isoformat()
+    try:priority=free_catalogue_rows(rows)
+    except Exception as e:priority=set();print('Free catalogue priority unavailable:',type(e).__name__,flush=True)
     if watch_refresh(rows,d,now):write(d)
     deadline=time.monotonic()+540
     recent=[x for x in rows if str(x[2])>=str(dt.date.today().year-1)]
     # In-demand works with reliable identifiers first. Continue across the
     # entire catalogue over time, including titles with no picture yet.
     pictured=sorted([x for x in rows if x[9]],key=lambda r:float(r[8] or 0) if str(r[8] or 0).replace('.','',1).isdigit() else 0,reverse=True)
-    order=rows[:34]+recent+pictured+rows[34:3564]+rows[3564:];seen=set()
+    priority_rows=[r for r in rows if r[0] in priority and (not d.get(r[0],{}).get('runtime') or not d.get(r[0],{}).get('cast') or not d.get(r[0],{}).get('summaryRu'))]
+    order=rows[:34]+priority_rows+recent+pictured+rows[34:3564]+rows[3564:];seen=set()
     todo=[]
     for x in (order if args.limit>0 else []):
         i=x[0]
@@ -283,7 +298,7 @@ def main():
     retry=[x for x in order if not d.get(x[0],{}).get('summaryRu') and not d.get(x[0],{}).get('wikiChecked') and (d.get(x[0],{}).get('wiki') or (len(x)>13 and x[13].get('wiki')))]
     unique={x[0]:x for x in retry}
     if unique:wiki_extract(list(unique.values())[:240],d);write(d)
-    maze_refresh(rows,d,args.tv_limit,now)
+    maze_refresh(rows,d,args.tv_limit,now,priority)
     if not (ROOT/'catalogue-details.js').exists():write(d)
     print('Total enriched:',len(d),'Russian descriptions:',sum(bool(x.get('summaryRu')) for x in d.values()),'casts:',sum(bool(x.get('cast')) for x in d.values()),'additional posters:',sum(bool(x.get('poster')) for x in d.values()),flush=True)
 if __name__=='__main__':
