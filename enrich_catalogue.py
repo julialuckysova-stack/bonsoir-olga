@@ -306,5 +306,7 @@ if __name__=='__main__':
     finally:
         # Lightweight statistics for weekly reports; computed on GitHub, without AI.
         import subprocess
+        try:subprocess.run(['python3',str(ROOT/'bulk_metadata.py'),'--seconds','270'],cwd=ROOT,check=True,timeout=290)
+        except Exception as e:print('Bulk metadata pass retained:',e,flush=True)
         try:subprocess.run(['node',str(ROOT/'watch_audit.cjs')],cwd=ROOT,check=True,timeout=60)
         except Exception as e:print('Watch report retained:',e,flush=True)

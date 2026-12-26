@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T22:16:17.105Z",
+  "generatedAt": "2026-12-26T22:38:23.773Z",
   "date": "2026-12-27",
   "sourceUpdated": "2026-12-26",
   "sourceStatus": {},
@@ -19,6 +19,16 @@
     "foreignIncludingCoproductions": 270,
     "cardLinks": 978,
     "freeCardLinks": 664
+  },
+  "metadata": {
+    "russianDescription": 1409,
+    "englishFallback": 2619,
+    "poster": 6592,
+    "cast": 1393,
+    "director": 1080,
+    "runtime": 1801,
+    "completeRussian": 277,
+    "freeForeignWithRuntime": 36
   },
   "uniqueUrls": 977,
   "uniqueFreeUrls": 664,
@@ -104,6 +114,16 @@
         "foreignIncludingCoproductions": 270,
         "cardLinks": 978,
         "freeCardLinks": 664
+      },
+      "metadata": {
+        "russianDescription": 1409,
+        "englishFallback": 2619,
+        "poster": 6592,
+        "cast": 1393,
+        "director": 1080,
+        "runtime": 1801,
+        "completeRussian": 277,
+        "freeForeignWithRuntime": 36
       },
       "uniqueUrls": 977,
       "uniqueFreeUrls": 664,
