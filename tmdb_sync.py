@@ -68,6 +68,50 @@ def match(r,z):
     ids={int(x['id']) for x in hits}
     return (kind,next(iter(ids)) if len(ids)==1 else 0)
 
+CAST_VERSION=2
+def ranked_cast(kind,info):
+    """Movie billing order; TV series-wide appearances, with season-level fallback."""
+    regular=(info.get('credits') or {}).get('cast',[])
+    aggregate=(info.get('aggregate_credits') or {}).get('cast',[]) if kind=='tv' else []
+    def integer(v,default=0):
+        return v if isinstance(v,int) else default
+    if aggregate:
+        people=sorted(aggregate,key=lambda v:(-integer(v.get('total_episode_count')),integer(v.get('order'),99999)))
+        people+=sorted(regular,key=lambda v:integer(v.get('order'),99999))
+    else:people=sorted(regular,key=lambda v:integer(v.get('order'),99999))
+    seen=set();out=[]
+    for person in people:
+        pid=person.get('id');name=person.get('name') or person.get('original_name')
+        if not isinstance(pid,int) or pid<=0 or not name or pid in seen:continue
+        seen.add(pid)
+        roles=sorted(person.get('roles') or [],key=lambda r:-integer(r.get('episode_count')))
+        names=list(dict.fromkeys(str(r.get('character') or '').strip() for r in roles if r.get('character')))
+        role=' / '.join(names[:2]) if names else str(person.get('character') or '')
+        out.append([pid,str(name),str(person.get('original_name') or name),role[:180],image(person.get('profile_path'),'w185')])
+        if len(out)==16:break
+    return out
+
+def catalogue_rows(rows):
+    # Include the free viewing cards that are added dynamically in the browser.
+    try:payload=json.loads((ROOT/'free-watch.json').read_text())
+    except (OSError,ValueError):return rows
+    ids={r[0] for r in rows};out=list(rows);by={}
+    def key(r):return (norm(r[1]).replace('ё','е'),str(r[2]),bool(r[6]))
+    for r in rows:by.setdefault(key(r),[]).append(r)
+    for source in ('rutube','vk','tvigle','rutube_foreign'):
+        for entry in payload.get('sources',{}).get(source,{}).values():
+            r=entry.get('row')
+            if not isinstance(r,list) or len(r)<12 or not r[0] or r[0] in ids:continue
+            k=key(r);existing=by.get(k,[])
+            if source in ('rutube','vk'):existing=[x for x in existing if re.search(r'Россия|СССР',x[7])]
+            if source=='rutube_foreign':existing=[x for x in existing if x[0]==entry.get('cardId')]
+            if source=='tvigle' and r[7]:existing=[x for x in existing if not x[7] or set(r[7].split(', '))&set(x[7].split(', '))]
+            if existing or (source=='tvigle' and k in by):continue
+            out.append(r);ids.add(r[0]);by.setdefault(k,[]).append(r)
+    for r in payload.get('archive',{}).values():
+        if isinstance(r,list) and len(r)>=12 and r[0] not in ids:out.append(r);ids.add(r[0])
+    return out
+
 def merge(r,z,kind,tmdb_id,info):
     if info.get('id')!=tmdb_id:return False
     source=WEB+'/'+kind+'/'+str(tmdb_id)
@@ -80,7 +124,9 @@ def merge(r,z,kind,tmdb_id,info):
         if poster:z['poster']=poster;z['posterCredit']=source
     credits=info.get('credits') or {}
     cast=[x for x in credits.get('cast',[]) if x.get('name')]
-    fill(z,'cast',list(dict.fromkeys(x['name'] for x in cast))[:10])
+    ranked=ranked_cast(kind,info)
+    if ranked:z['tmdbCast']=ranked
+    fill(z,'cast',[x[1] for x in ranked][:10])
     directors=[x['name'] for x in credits.get('crew',[]) if x.get('job')=='Director' and x.get('name')]
     fill(z,'director',list(dict.fromkeys(directors))[:6])
     if kind=='tv':fill(z,'creators',list(dict.fromkeys(x['name'] for x in info.get('created_by',[]) if x.get('name')))[:6])
@@ -104,16 +150,19 @@ def task(r,z,today):
     if matched is None:return None
     kind,tmdb_id=matched
     if tmdb_id:
-        info=api('/'+kind+'/'+str(tmdb_id),{'language':'ru-RU','append_to_response':'credits'})
+        info=api('/'+kind+'/'+str(tmdb_id),{'language':'ru-RU','append_to_response':'credits,aggregate_credits' if kind=='tv' else 'credits'})
         if info is None:return None
         if not merge(r,z,kind,tmdb_id,info):
             if info:return None
     z['tmdbChecked']=today
+    z['tmdbCastChecked']=today
+    z['tmdbCastVersion']=CAST_VERSION
     return r[0],z
 
 def update_ui():
     p=ROOT/'index.html';s=p.read_text()
-    if 'data-tmdb-attribution' in s:return
+    if 'data-tmdb-attribution' in s:
+        update_cast_ui();return
     replacements=[
       ("if(d.wikiEn)links.push(link('Wikipedia (EN)',d.wikiEn));","if(d.wikiEn)links.push(link('Wikipedia (EN)',d.wikiEn));if(d.tmdbUrl)links.push(link('TMDB',d.tmdbUrl));"),
       ("?'Описание: Википедия · CC BY-SA':'Источники сведений'","?'Описание: '+(d.summarySource||'Википедия · CC BY-SA'):'Источники сведений'"),
@@ -125,6 +174,36 @@ def update_ui():
     for old,new in replacements:
         if s.count(old)!=1:raise RuntimeError('Site attribution patch needs review')
         s=s.replace(old,new,1)
+    tmp=p.with_suffix('.tmp');tmp.write_text(s);tmp.replace(p)
+    update_cast_ui()
+
+ACTOR_JS="let castAliasCache=null;\nfunction castNameKey(n){return searchKey(n)||String(n||'').normalize('NFKC').toLowerCase().trim()}\nfunction castAliasIndex(){if(castAliasCache)return castAliasCache;let idx=new Map();for(let z of Object.values(window.OLGA_DETAILS||{})){for(let a of z.tmdbCast||[]){for(let n of [a[1],a[2]]){let k=castNameKey(n);if(!k)continue;let id='tmdb:'+a[0];if(!idx.has(k))idx.set(k,id);else if(idx.get(k)!==id)idx.set(k,null)}}}return castAliasCache=idx}\nfunction actorKey(n){let k=castNameKey(n);return castAliasIndex().get(k)||k}\nfunction actorNames(i){let d=extraInfo(i);let names=d.tmdbCast?.length?d.tmdbCast.map(a=>a[1]):[...(leadCast[data[i][0]]||[]),...(d.cast||[]),...(d.mazeCast||[])];let seen=new Set();return names.filter(n=>{let k=actorKey(n);if(!k||seen.has(k))return false;seen.add(k);return true}).slice(0,16)}\nfunction actorFavourite(n){let key=actorKey(n);return Object.keys(actorFav).some(k=>k===key||actorKey(actorFav[k])===key)}\nfunction normalizeActorFav(values){let out={};for(let n of Object.values(values||{})){if(typeof n==='string'&&n){let k=actorKey(n);if(k&&!out[k])out[k]=n}}return out}"
+CAST_JS='function castRoleList(d,names){if(!d.tmdbCast?.length)return esc(names.join(\', \'));return d.tmdbCast.map(a=>\'<span class="cast-role-line">\'+esc(a[1])+(a[3]?\'<small> — \'+esc(a[3])+\'</small>\':\'\')+\'</span>\').join(\'\')}\nfunction castPortraits(d,names){let photos=d.castPhotos||{};let ranked=d.tmdbCast||[];let four=names.slice(0,4).map(n=>{let a=ranked.find(a=>a[1]===n),p=a?.[4]?[a[4],\'https://www.themoviedb.org/person/\'+a[0]]:photos[n];return p?\'<a href="\'+esc(p[1])+\'" target="_blank" rel="noopener noreferrer" title="Источник фото"><img loading="lazy" alt="\'+esc(n)+\'" src="\'+esc(p[0])+\'" onerror="this.remove()"><small>\'+esc(n)+\'</small></a>\':\'<div><small>\'+esc(n)+\'</small></div>\'});return four.some(x=>x.startsWith(\'<a \'))?\'<div class="cast-portraits">\'+four.join(\'\')+\'</div>\':\'\'}'
+def update_cast_ui():
+    p=ROOT/'index.html';s=p.read_text()
+    if 'castAliasCache=null' in s:return
+    def line_replace(start,new):
+        nonlocal s
+        a=s.index(start);b=s.index('\n',a);s=s[:a]+new+s[b:]
+    def replace(old,new):
+        nonlocal s
+        if s.count(old)!=1:raise RuntimeError('Cast interface patch needs review: '+old[:70])
+        s=s.replace(old,new,1)
+    line_replace('function actorNames(',ACTOR_JS)
+    # The old actorKey is replaced as part of ACTOR_JS.
+    replace('\nfunction actorKey(n){return searchKey(n)}','')
+    line_replace('function castPortraits(',CAST_JS)
+    replace("'+esc(cast.join(', '))+'","'+castRoleList(d,cast)+'")
+    replace("let actors=[...(leadCast[x[0]]||[]),...(d.cast||[]),...(d.mazeCast||[])];","let actors=[...(leadCast[x[0]]||[]),...(d.cast||[]),...(d.mazeCast||[]),...(d.tmdbCast||[]).flatMap(a=>[a[1],a[2]])];")
+    replace("actors:new Set(actors.map(searchKey))","actors:new Set(actors.map(actorKey))")
+    # Keep stored older name keys valid on import and normalize after merge.
+    replace("k===actorKey(v)&&v.length<=160","(k===actorKey(v)||k===searchKey(v)||/^tmdb:[0-9]+$/.test(k))&&v.length<=160")
+    replace("actorFav={...actorFav,...x.actorFav};","actorFav=normalizeActorFav({...actorFav,...x.actorFav});")
+    replace("if(actorFav[key])delete actorFav[key];else actorFav[key]=name;","actorFav=normalizeActorFav(actorFav);if(actorFav[key])delete actorFav[key];else actorFav[key]=name;")
+    replace("function actorLibrary(){let a=Object.values(actorFav);","function actorLibrary(){let a=Object.values(normalizeActorFav(actorFav));")
+    s=s.replace("actorFav[actorKey(n)]","actorFavourite(n)")
+    replace("for(let k of Object.keys(actorFav))add(a,k,9);","for(let k of Object.keys(normalizeActorFav(actorFav)))add(a,k,9);")
+    replace(".cast-portraits a,.cast-portraits>div{color:",".cast-role-line{display:block;overflow-wrap:anywhere}.cast-role-line small{font-size:.86em;color:#d8b2a1}.film-facts>div{grid-template-columns:88px minmax(0,1fr)}.cast-portraits a,.cast-portraits>div{min-width:0;display:flex;flex-direction:column;align-items:center;overflow-wrap:anywhere;color:")
     tmp=p.with_suffix('.tmp');tmp.write_text(s);tmp.replace(p)
 
 def main():
@@ -139,25 +218,26 @@ def main():
     # Auth preflight avoids thousands of wasted checks.
     if not api('/configuration',{}):
         print('TMDB authentication or service unavailable; retaining previous catalogue.');return
-    rows,d=base.read();today=dt.date.today().isoformat()
+    rows,d=base.read();rows=catalogue_rows(rows);today=dt.date.today().isoformat()
     cutoff=(dt.date.today()-dt.timedelta(days=90)).isoformat()
     try:priority=base.free_catalogue_rows(rows)
     except Exception:priority=set()
     def missing(r,z):
         return sum((not (r[4] and not meta(r).get('descriptionKind') or z.get('summaryRu')),not (r[9] or z.get('poster')),not (z.get('cast') or z.get('mazeCast')),not z.get('runtime')))
-    candidates=[r for r in {r[0]:r for r in rows}.values() if d.get(r[0],{}).get('tmdbChecked','')<=cutoff and missing(r,d.get(r[0],{}))]
-    candidates.sort(key=lambda r:(r[0] not in priority,bool(re.search(r'Россия|СССР',r[7])),not bool(meta(r).get('imdb')),-missing(r,d.get(r[0],{})),-int(r[2]) if str(r[2]).isdigit() else 0))
-    processed=matched=0
+    candidates=[r for r in {r[0]:r for r in rows}.values() if d.get(r[0],{}).get('tmdbCastVersion')!=CAST_VERSION or d.get(r[0],{}).get('tmdbCastChecked','')<=cutoff]
+    # One-time priority for reported card, followed by existing free/known cards.
+    candidates.sort(key=lambda r:(r[0]!='m762227',r[0] not in priority,not bool(d.get(r[0],{}).get('tmdbId')),not bool(d.get(r[0],{}).get('cast')),bool(re.search(r'Россия|СССР',r[7])),not bool(meta(r).get('imdb')),-missing(r,d.get(r[0],{})),-int(r[2]) if str(r[2]).isdigit() else 0))
+    processed=matched=ranked_count=0
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for i in range(0,min(args.limit,len(candidates)),24):
             if STOP.is_set() or time.monotonic()>=DEADLINE:break
             batch=candidates[i:min(i+24,args.limit)]
             for result in pool.map(lambda r:task(r,d.get(r[0],{}).copy(),today),batch):
                 if result is None:continue
-                key,z=result;d[key]=z;processed+=1;matched+=bool(z.get('tmdbId'))
+                key,z=result;d[key]=z;processed+=1;matched+=bool(z.get('tmdbId'));ranked_count+=bool(z.get('tmdbCast'))
     if processed:
         if matched or any(z.get('tmdbId') for z in d.values()):update_ui()
         base.write(d)
-    print(f'TMDB: checked {processed}, matched {matched}; pending {len(candidates)-processed}',flush=True)
+    print(f'TMDB: checked {processed}, matched {matched}; ordered cast {ranked_count}; pending {len(candidates)-processed}',flush=True)
 
 if __name__=='__main__':main()
