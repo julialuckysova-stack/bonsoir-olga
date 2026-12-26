@@ -102,7 +102,9 @@ def wiki_extract(rows,details):
         d['wiki']=url
         title=U.unquote(url.split('/wiki/',1)[1]).replace('_',' ')
         if title:wanted.setdefault(title,[]).append(x[0])
+    deadline=time.monotonic()+180
     for batch in chunks(list(wanted),8):
+        if time.monotonic()>deadline:break
         params={'action':'query','format':'json','formatversion':'2','prop':'extracts','exintro':'1','explaintext':'1','exlimit':'max','exsentences':'4','titles':'|'.join(batch),'redirects':'1','maxlag':'5'}
         try:
             q=request('https://ru.wikipedia.org/w/api.php?'+U.urlencode(params),30).get('query',{})
@@ -160,16 +162,18 @@ def maze_detail(row):
 def maze_refresh(rows,details,limit,now):
     if limit<=0:return
     # Prefer those with a missing poster, then missing cast/description.
-    todo=[r for r in rows if maze_id(r) and not details.get(r[0],{}).get('mazeOrderChecked')]
+    cutoff=(dt.date.today()-dt.timedelta(days=180)).isoformat()
+    todo=[r for r in rows if maze_id(r) and details.get(r[0],{}).get('mazeOrderChecked','')<cutoff]
     todo.sort(key=lambda r:(bool(r[9] or details.get(r[0],{}).get('poster')),bool(details.get(r[0],{}).get('cast')), -int(r[2]) if str(r[2]).isdigit() else 0))
-    n=0
+    n=0; deadline=time.monotonic()+240
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         for batch in chunks(todo[:limit],2):
+            if time.monotonic()>deadline:break
             for r,md in zip(batch,pool.map(maze_detail,batch)):
                 if md is None:continue
                 z=details.setdefault(r[0],{})
                 for k,val in md.items():
-                    if not z.get(k):z[k]=val
+                    if not z.get(k) or k in ('mazeCast','mazeType'):z[k]=val
                 z['mazeChecked']=now;z['mazeOrderChecked']=now;n+=1
             if n and n%20==0:write(details)
             time.sleep(1.2) # under public TVmaze rate limit; do not bombard API
@@ -191,6 +195,7 @@ def watch_refresh(rows,details,now,bindings=None):
     Links are title pages, not evidence of a current free licence or playback."""
     if bindings is None:bindings=sparql(WATCH_QUERY)
     if not bindings:return 0
+    previous=sum(bool(a.get('providerLinks')) for a in details.values())
     by_q={};by_k={};by_im={}
     html=(ROOT/'index.html').read_text()
     marker='const initialProviderLinks='
@@ -203,6 +208,8 @@ def watch_refresh(rows,details,now,bindings=None):
         for key,index in ((v(b,'kp'),by_k),(v(b,'imdb'),by_im)):
             if key:index.setdefault(key,set()).add(q)
     n=0
+    # Never erase a known title page merely because a public index shrank.
+    old_links={i:z.get('providerLinks') for i,z in details.items() if z.get('providerLinks')}
     for row in rows:
         i=row[0];meta=row[13] if len(row)>13 and isinstance(row[13],dict) else {};z=details.get(i,{})
         q=z.get('qid') or meta.get('qid') or (i[2:] if i.startswith('wdQ') else '')
@@ -221,6 +228,10 @@ def watch_refresh(rows,details,now,bindings=None):
             z['providerLinks']=sorted(filtered,key=lambda a:(a['provider'],a['url']))
             n+=1
         elif i in initial or z.get('providerLinks'):details.setdefault(i,{})['providerLinks']=[]
+    if previous and n<previous*.75:
+        for i,links in old_links.items():
+            if not details.get(i,{}).get('providerLinks'):details.setdefault(i,{})['providerLinks']=links
+        print('Partial provider index; preserving previous known pages',flush=True)
     print('Official provider pages:',n,flush=True)
     return n
 
@@ -229,7 +240,7 @@ def main():
     rows,d=read();now=dt.date.today().isoformat()
     if watch_refresh(rows,d,now):write(d)
     deadline=time.monotonic()+540
-    recent=[x for x in rows[3564:] if x[2]>=str(dt.date.today().year-1)]
+    recent=[x for x in rows if str(x[2])>=str(dt.date.today().year-1)]
     # In-demand works with reliable identifiers first. Continue across the
     # entire catalogue over time, including titles with no picture yet.
     pictured=sorted([x for x in rows if x[9]],key=lambda r:float(r[8] or 0) if str(r[8] or 0).replace('.','',1).isdigit() else 0,reverse=True)
