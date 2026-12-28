@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-28T12:22:49.649Z",
+  "generatedAt": "2026-12-28T12:26:22.823Z",
   "date": "2026-12-28",
   "sourceUpdated": "2026-12-28",
   "sourceStatus": {
@@ -42,17 +42,17 @@
     "freeCardLinks": 779
   },
   "metadata": {
-    "russianDescription": 6481,
-    "englishFallback": 2690,
+    "russianDescription": 6949,
+    "englishFallback": 2222,
     "poster": 9137,
     "cast": 3598,
-    "director": 2381,
-    "runtime": 5503,
-    "completeRussian": 2621,
+    "director": 2435,
+    "runtime": 5543,
+    "completeRussian": 3089,
     "freeForeignWithRuntime": 244,
-    "castRechecked": 2599,
-    "orderedCast": 2466,
-    "castWithRoles": 2445
+    "castRechecked": 3249,
+    "orderedCast": 3113,
+    "castWithRoles": 3085
   },
   "uniqueUrls": 1098,
   "uniqueFreeUrls": 779,
@@ -249,17 +249,17 @@
         "freeCardLinks": 779
       },
       "metadata": {
-        "russianDescription": 6481,
-        "englishFallback": 2690,
+        "russianDescription": 6949,
+        "englishFallback": 2222,
         "poster": 9137,
         "cast": 3598,
-        "director": 2381,
-        "runtime": 5503,
-        "completeRussian": 2621,
+        "director": 2435,
+        "runtime": 5543,
+        "completeRussian": 3089,
         "freeForeignWithRuntime": 244,
-        "castRechecked": 2599,
-        "orderedCast": 2466,
-        "castWithRoles": 2445
+        "castRechecked": 3249,
+        "orderedCast": 3113,
+        "castWithRoles": 3085
       },
       "uniqueUrls": 1098,
       "uniqueFreeUrls": 779,
