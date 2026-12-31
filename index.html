@@ -227,18 +227,18 @@ function ingestFreeSources(payload){
   let index=new Map(),add=(i)=>{let x=data[i],k=freeKey(x[1],x[2],x[6]);if(!index.has(k))index.set(k,[]);index.get(k).push(i)};
   all.forEach(add);
   let sources=payload?.sources||{};
-  for(let name of ['rutube','vk','rutube_foreign','wink']){
+  for(let name of ['rutube','vk','rutube_foreign','wink','wink_series']){
     for(let entry of Object.values(sources[name]||{})){
       if(!entry||!entry.title||!/^\d{4}$/.test(entry.year))continue;
       let k=freeKey(entry.title,entry.year,entry.tv),candidates=index.get(k)||[];
       let row=entry.row;
       if(name==='rutube'||name==='vk')candidates=candidates.filter(i=>/Россия|СССР/.test(data[i][7]));
       if(name==='rutube_foreign')candidates=candidates.filter(i=>foreign(i)&&data[i][0]===entry.cardId);
-      if(name==='wink'){if(row?.[7])candidates=candidates.filter(i=>!data[i][7]||row[7].split(', ').some(c=>data[i][7].split(', ').includes(c)));if(entry.original&&candidates.length!==1){let e=freeKey(entry.original,entry.year,0);let found=all.filter(i=>data[i][6]===0&&freeKey(data[i][11]||'',data[i][2],0)===e);if(found.length)candidates=found}if(candidates.length>1)continue;}
+      if(name==='wink'||name==='wink_series'){if(row?.[7])candidates=candidates.filter(i=>!data[i][7]||row[7].split(', ').some(c=>data[i][7].split(', ').includes(c)));if(entry.original&&candidates.length!==1){let e=freeKey(entry.original,entry.year,entry.tv);let found=all.filter(i=>data[i][6]===entry.tv&&freeKey(data[i][11]||'',data[i][2],entry.tv)===e);if(found.length)candidates=found}if(candidates.length>1)continue;}
       if(!candidates.length&&Array.isArray(row)&&row.length>=12&&row[0]&&typeof row[7]==='string'&&!data.some(x=>x[0]===row[0])){
         let i=data.length;data.push(row);all.push(i);add(i);candidates=[i];
       }
-      let links=(entry.links||[]).filter(v=>v[2]&&((name==='vk'&&v[0]==='VK Видео'&&/^https:\/\/vkvideo\.ru\/video-\d+_\d+$/.test(v[1]))||(name==='wink'&&v[0]==='Wink'&&/^https:\/\/wink\.ru\/movies\/[a-z0-9-]+\/?$/.test(v[1]))||(name==='rutube_foreign'&&v[0]==='RUTUBE'&&/^https:\/\/rutube\.ru\/video\/[a-f0-9]{32}\/$/.test(v[1]))));
+      let links=(entry.links||[]).filter(v=>v[2]&&((name==='vk'&&v[0]==='VK Видео'&&/^https:\/\/vkvideo\.ru\/video-\d+_\d+$/.test(v[1]))||(name==='wink'&&v[0]==='Wink'&&/^https:\/\/wink\.ru\/movies\/[a-z0-9-]+\/?$/.test(v[1]))||(name==='wink_series'&&v[0]==='Wink'&&/^https:\/\/wink\.ru\/(?:series|seasons|episodes)\/[a-z0-9-]+\/?$/.test(v[1]))||(name==='rutube_foreign'&&v[0]==='RUTUBE'&&/^https:\/\/rutube\.ru\/video\/[a-f0-9]{32}\/$/.test(v[1]))));
       let players=name==='rutube'?(entry.players||[]).filter(v=>/^[a-f0-9]{32}$/.test(v[1])):[];
       // One full-film recording per film, unless the original hand-reviewed card lists parts.
       if(players.length>1)players=players.sort((a,b)=>({'4K':2,'Full HD':1}[b[2]]||0)-({'4K':2,'Full HD':1}[a[2]]||0)).slice(0,1);

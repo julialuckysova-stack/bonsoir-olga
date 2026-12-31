@@ -166,7 +166,7 @@ class WinkLinks(HTMLParser):
     def handle_starttag(self,tag,attrs):
         if tag=='a':
             href=dict(attrs).get('href','')
-            self.current=[href,[]] if re.fullmatch(r'(?:https://wink\.ru)?/movies/[a-z0-9-]+/?',href) else None
+            self.current=[href,[]] if re.fullmatch(r'(?:https://wink\.ru)?/(?:movies|series|seasons)/[a-z0-9-]+/?',href) else None
     def handle_data(self,data):
         if self.current:self.current[1].append(data)
     def handle_endtag(self,tag):
@@ -184,6 +184,7 @@ def wink(previous,state):
         if not page:continue
         parser=WinkLinks();parser.feed(page)
         for url,label in parser.links:
+            if '/movies/' not in url:continue
             m=re.fullmatch(r'(?:\d{1,2}[.,]\d\s+)?(.+?)\s+((?:19|20)\d{2})\s*,\s*\d+\s*мин\s+Бесплатно',label,re.I)
             if m and len(m[1])>=2:found[key(m[1],m[2],0)]=(m[1],m[2],url)
     if not found:raise ValueError('No explicit free labels recognized')
@@ -215,6 +216,48 @@ def wink(previous,state):
             old.pop(k,None)
     return old
 
+
+def wink_series(previous,state):
+    """Discover first-season links only when episode one is explicitly free."""
+    urls=['https://wink.ru/collections/besplatnye-serialy','https://wink.ru/collections/zarubezhnye-serialy']
+    pages=fetch_many(urls,get)
+    found={}
+    for page in pages:
+        if not page:continue
+        parser=WinkLinks();parser.feed(page)
+        for url,label in parser.links:
+            if '/series/' not in url and not re.search(r'/seasons/[^/]+-sezon-1-',url):continue
+            m=re.fullmatch(r'(?:\d{1,2}[.,]\d\s+)?(.+?)\s*((?:19|20)\d{2})(?:\s+Бесплатно)?',label,re.I)
+            if m and len(m[1].strip())>=3:found[key(m[1].strip(),m[2],1)]=(m[1].strip(),m[2],url)
+    old=dict(previous or {})
+    oldkeys=sorted(old);offset=int(state.get('wink_series_recheck',0))%max(1,len(oldkeys))
+    todo={}
+    for k in [oldkeys[(offset+i)%len(oldkeys)] for i in range(min(12,len(oldkeys)))]:
+        entry=old[k]
+        if entry.get('links'):todo[k]=(entry['title'],entry['year'],entry['links'][0][1])
+    state['wink_series_recheck']=(offset+12)%max(1,len(oldkeys))
+    keys=list(found);cursor=int(state.get('wink_series_cursor',0))%max(1,len(keys))
+    for k in [keys[(cursor+i)%len(keys)] for i in range(min(20,len(keys)))]:
+        if k not in old:todo[k]=found[k]
+    state['wink_series_cursor']=(cursor+20)%max(1,len(keys))
+    if not todo:raise ValueError('No series links recognized')
+    for (k,(t,y,url)),page in zip(todo.items(),fetch_many([v[2] for v in todo.values()],get)):
+        if not page:continue
+        h=re.search(r'<h1\b[^>]*>(.*?)</h1>',page,re.I|re.S)
+        if not h or norm(t) not in norm(clean(h[1])) or str(y) not in clean(h[1]):continue
+        text=norm(html.unescape(re.sub(r'<[^>]+>',' ',page)))
+        explicit=norm(t)+'сезон1серия1бесплатно'
+        if explicit in text:
+            entry={};put(entry,t,y,1,'wink_series',links=[['Wink',url,True,'1-я серия отмечена бесплатной · остальные уточнить']])
+            entry[k]['verified']=dt.date.today().isoformat()
+            for field in ('row','original'):
+                if old.get(k,{}).get(field):entry[k][field]=old[k][field]
+            old[k]=entry[k]
+        elif norm(t)+'сезон1серия1' in text:
+            # First episode is listed but no longer explicitly marked free.
+            old.pop(k,None)
+    return old
+
 def main():
     old=json.loads(OUT.read_text()) if OUT.exists() else {}
     sources=old.get('sources',{})
@@ -230,10 +273,10 @@ def main():
     for group in sources.values():
         for k,v in group.items():
             if v.get('row'):archive[v['row'][0]]=v['row']
-    for name,fn in [('rutube',lambda:rutube('--seed' in sys.argv)),('vk',lambda:mosfilm(sources.get('vk',{}),state)),('wink',lambda:wink(sources.get('wink',{}),state)),('rutube_foreign',lambda:foreign_rutube(sources.get('rutube_foreign',{}),state))]:
+    for name,fn in [('rutube',lambda:rutube('--seed' in sys.argv)),('vk',lambda:mosfilm(sources.get('vk',{}),state)),('wink',lambda:wink(sources.get('wink',{}),state)),('wink_series',lambda:wink_series(sources.get('wink_series',{}),state)),('rutube_foreign',lambda:foreign_rutube(sources.get('rutube_foreign',{}),state))]:
         try:
             a=fn()
-            if name not in ('rutube_foreign','wink') and len(a)<max(1,len(sources.get(name,{}))*.65):raise ValueError('incomplete source')
+            if name not in ('rutube_foreign','wink','wink_series') and len(a)<max(1,len(sources.get(name,{}))*.65):raise ValueError('incomplete source')
             sources[name]=a
             status[name]={'last_success':today,'state':'ok','titles':len(a)}
             print(name,len(a),'titles',flush=True)
