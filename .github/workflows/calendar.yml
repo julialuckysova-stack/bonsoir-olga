@@ -67,7 +67,7 @@ jobs:
             fi
           fi
       - name: Refresh verified free links
-        if: github.event_name != 'push' && !inputs.publish_only && !inputs.tmdb_only
+        if: github.event_name == 'schedule' && github.event.schedule == '37 11 * * *'
         run: |
           timeout 8m python3 free_sources.py || echo "Free sources temporarily unavailable; retaining previous snapshot"
           git add free-watch.json
