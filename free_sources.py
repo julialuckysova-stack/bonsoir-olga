@@ -3,6 +3,7 @@
 No video streams are requested; source failure leaves the last successful listing intact.
 """
 import json,re,html,unicodedata,urllib.request as R,urllib.parse as U,concurrent.futures as C,pathlib,datetime as dt,sys
+from html.parser import HTMLParser
 ROOT=pathlib.Path(__file__).resolve().parent
 OUT=ROOT/'free-watch.json'
 HEAD={'User-Agent':'Mozilla/5.0 (Bonsoir Olga film directory; metadata only)'}
@@ -61,7 +62,7 @@ def foreign_rutube(previous,state):
     queue=sorted(rows.values(),key=lambda x:(-rate(x),-int(x[2]),x[0]))
     if not queue:return previous
     cursor=int(state.get('rutube_cursor',0))%len(queue)
-    size=24
+    size=72
     selected=[queue[(cursor+i)%len(queue)] for i in range(min(size,len(queue)))]
     urls=['https://rutube.ru/api/search/video/?'+U.urlencode({'query':x[1]+' '+str(x[2])}) for x in selected]
     results=fetch_many(urls,lambda u:json.loads(get(u)))
@@ -158,48 +159,62 @@ def mosfilm(previous=None,state=None):
             put(o,t,y,0,'vk',links=links,newrow=row(t,y,0,'СССР' if int(y)<1992 else 'Россия','Кино',id='mosfilm-'+y+'-'+norm(t)))
         # Multiple distinct links may be numbered parts; don't guess their order.
     return o
-def tvigle(previous=None):
-    base='https://www.tvigle.ru'
-    sources=[('/collection/free-movies/',0),('/collection/free-series/',1),('/collection/zarubezhnye/',0),('/collection/tureckie-serialy-na-russkom-yazyke/',1),('/collection/frantsuzskie/',0),('/collection/filmy-pro-liubov/',0),('/collection/kultovie-filmy/',0),('/collection/top-luchshikh-filmov/',0)]
-    sources += [('/catalog/filmy/'+p+'/',0) for p in ('dramy','melodramy','komedii','detektivy','trillery','istoricheskie','artkhaus','biografiia','boeviki','kriminal','fantastika','prikliucheniia','semeinye-detskie','sport','voennye-i-politicheskie','dokumentalnye','fentezi','uzhasy-mistika')]
-    sources += [('/catalog/serialy/'+p+'/',1) for p in ('detektivy','dramy','melodramy','komedii','doramy','istoricheskie','trillery','boeviki','kriminal-serial','fentezi-serial','prikliucheniia','fantastika-serial','uzhasymistika-serial')]
-    pages=fetch_many([base+p for p,v in sources],get)
-    if not pages[0] or not pages[1]:raise ValueError('missing free collection')
-    o={}; removed=set()
-    def products(a):
-        if isinstance(a,dict):
-            if all(k in a for k in ('name','slug','is_paid','release_year_start','countries','genres')):yield a
-            else:
-                for v in a.values():yield from products(v)
-        elif isinstance(a,list):
-            for v in a:yield from products(v)
-    for (p,tv),page in zip(sources,pages):
+class WinkLinks(HTMLParser):
+    """Extract links from the official catalogue; never construct slug URLs."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True); self.current=None; self.links=[]
+    def handle_starttag(self,tag,attrs):
+        if tag=='a':
+            href=dict(attrs).get('href','')
+            self.current=[href,[]] if re.fullmatch(r'(?:https://wink\.ru)?/movies/[a-z0-9-]+/?',href) else None
+    def handle_data(self,data):
+        if self.current:self.current[1].append(data)
+    def handle_endtag(self,tag):
+        if tag=='a' and self.current:
+            self.links.append((U.urljoin('https://wink.ru',self.current[0]),' '.join(' '.join(self.current[1]).split())))
+            self.current=None
+
+def wink(previous,state):
+    """Only free-labelled title/year cards in official movie collections.
+    Match catalogue titles exactly and recheck rotating direct pages."""
+    pages=fetch_many(['https://wink.ru/collections/besplatnye-filmy','https://wink.ru/collections/luchshie-zarubezhnye-filmy','https://wink.ru/collections/zarubezhnye-filmy'],get)
+    if not any(pages):raise ValueError('Wink unavailable')
+    found={}
+    for page in pages:
         if not page:continue
-        m=re.search(r'<script id="__NEXT_DATA__" type="application/json">(.*?)</script>',page,re.S)
-        if not m:continue
-        j=json.loads(m[1]).get('props',{}).get('pageProps',{}).get('fallback',{})
-        # Only product listings in the main category/collection; do not infer availability from ads.
-        for k,v in j.items():
-            if 'slider' in k.lower() or k in ('category','menu'):continue
-            for a in products(v):
-                if not re.fullmatch(r'[a-z0-9-]+',a['slug']):continue
-                t=a['name'];y=a['release_year_start'];country=', '.join(a['countries'] or [])
-                if a.get('is_paid') is True:removed.add((key(t,y,tv),base+'/video/'+a['slug']+'/'));continue
-                if a.get('is_paid') is not False:continue
-                if not isinstance(y,int) or not country or not 1900<=y<=2030 or re.search(r'\bсезон\s*\d|\bсерия\s*\d|трейлер',t,re.I):continue
-                if all(c in ('Россия','СССР') for c in a['countries']):continue
-                genre=', '.join(a['genres'] or [])
-                poster=a.get('poster') or ''
-                if not poster.startswith('https://photo.tvigle.ru/'):poster=''
-                new=row(t,y,tv,country,genre,poster,a.get('imdb_rating') or '',id='tvigle-'+str(a['id']))
-                put(o,t,y,tv,'tvigle',links=[['Tvigle',base+'/video/'+a['slug']+'/',True,'Бесплатные серии · остальные уточнить' if tv else 'Бесплатный фильм · по каталогу Tvigle']],newrow=new)
-    if len(o)<15:raise ValueError('too few free titles')
-    # Keep earlier observations from rotating lists, except a newly explicit paid flag.
-    combined=dict(previous or {})
-    for k,u in removed:
-        if k in combined and any(v[1]==u for v in combined[k].get('links',[])):combined.pop(k,None)
-    combined.update(o)
-    return combined
+        parser=WinkLinks();parser.feed(page)
+        for url,label in parser.links:
+            m=re.fullmatch(r'(?:\d{1,2}[.,]\d\s+)?(.+?)\s+((?:19|20)\d{2})\s*,\s*\d+\s*мин\s+Бесплатно',label,re.I)
+            if m and len(m[1])>=2:found[key(m[1],m[2],0)]=(m[1],m[2],url)
+    if not found:raise ValueError('No explicit free labels recognized')
+    old=dict(previous or {})
+    ordered=list(found);cursor=int(state.get('wink_cursor',0))%len(ordered)
+    selected=list(dict.fromkeys([k for k in ordered if k not in old][:24]+[ordered[(cursor+i)%len(ordered)] for i in range(min(25,len(ordered)))]))
+    state['wink_cursor']=(cursor+25)%len(ordered)
+    oldkeys=sorted(old);offset=int(state.get('wink_recheck',0))%max(1,len(oldkeys))
+    for k in [oldkeys[(offset+i)%len(oldkeys)] for i in range(min(15,len(oldkeys)))]:
+        entry=old[k]
+        if k not in found and entry.get('links'):
+            found[k]=(entry['title'],entry['year'],entry['links'][0][1])
+        if k in found and k not in selected:selected.append(k)
+    state['wink_recheck']=(offset+15)%max(1,len(oldkeys))
+    for k,page in zip(selected,fetch_many([found[k][2] for k in selected],get)):
+        if not page:continue
+        t,y,url=found[k]
+        # Verify the actual detail page, not just a generic free-trial advert.
+        h=re.search(r'<h1\b[^>]*>(.*?)</h1>',page,re.I|re.S)
+        if not h or norm(t) not in norm(clean(h[1])) or str(y) not in clean(h[1]):continue
+        btns=[clean(v) for v in re.findall(r'<(?:button|a)\b[^>]*>(.*?)</(?:button|a)>',page,re.I|re.S)]
+        if any(norm(v)=='смотретьбесплатно' for v in btns):
+            entry={};put(entry,t,y,0,'wink',links=[['Wink',url,True,'Бесплатно по карточке Wink']])
+            entry[k]['verified']=dt.date.today().isoformat()
+            if old.get(k,{}).get('original'):entry[k]['original']=old[k]['original']
+            if old.get(k,{}).get('row'):entry[k]['row']=old[k]['row']
+            old[k]=entry[k]
+        elif any(re.search(r'по подписке|купить|оформить подписку',v,re.I) for v in btns):
+            old.pop(k,None)
+    return old
+
 def main():
     old=json.loads(OUT.read_text()) if OUT.exists() else {}
     sources=old.get('sources',{})
@@ -207,13 +222,18 @@ def main():
     state=old.get('scan_state',{})
     status=old.get('status',{})
     today=dt.date.today().isoformat()
+    # Removed providers must not reappear after a refresh. Preserve saved title IDs.
+    for entry in sources.pop('tvigle',{}).values():
+        if entry.get('row'):
+            r=entry['row'];r[9]='' if 'tvigle.ru' in str(r[9]).lower() else r[9];r[13]={**(r[13] or {}),'source':'Ранее добавлено в каталог'};archive[r[0]]=r
+    status.pop('tvigle',None)
     for group in sources.values():
         for k,v in group.items():
             if v.get('row'):archive[v['row'][0]]=v['row']
-    for name,fn in [('rutube',lambda:rutube('--seed' in sys.argv)),('vk',lambda:mosfilm(sources.get('vk',{}),state)),('tvigle',lambda:tvigle(sources.get('tvigle',{}))),('rutube_foreign',lambda:foreign_rutube(sources.get('rutube_foreign',{}),state))]:
+    for name,fn in [('rutube',lambda:rutube('--seed' in sys.argv)),('vk',lambda:mosfilm(sources.get('vk',{}),state)),('wink',lambda:wink(sources.get('wink',{}),state)),('rutube_foreign',lambda:foreign_rutube(sources.get('rutube_foreign',{}),state))]:
         try:
             a=fn()
-            if name!='rutube_foreign' and len(a)<max(1,len(sources.get(name,{}))*.65):raise ValueError('incomplete source')
+            if name not in ('rutube_foreign','wink') and len(a)<max(1,len(sources.get(name,{}))*.65):raise ValueError('incomplete source')
             sources[name]=a
             status[name]={'last_success':today,'state':'ok','titles':len(a)}
             print(name,len(a),'titles',flush=True)
