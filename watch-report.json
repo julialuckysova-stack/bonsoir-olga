@@ -1,61 +1,61 @@
 {
-  "generatedAt": "2026-12-30T12:18:15.031Z",
-  "date": "2026-12-30",
-  "sourceUpdated": "2026-12-30",
+  "generatedAt": "2026-12-31T03:18:30.651Z",
+  "date": "2026-12-31",
+  "sourceUpdated": "2026-12-31",
   "sourceStatus": {
     "rutube": {
-      "last_success": "2026-12-30",
+      "last_success": "2026-12-31",
       "state": "ok",
-      "titles": 389
+      "titles": 387
     },
     "vk": {
-      "last_success": "2026-12-30",
+      "last_success": "2026-12-31",
       "state": "ok",
-      "titles": 48
+      "titles": 56
     },
     "tvigle": {
-      "last_success": "2026-12-30",
+      "last_success": "2026-12-31",
       "state": "ok",
-      "titles": 361
+      "titles": 370
     },
     "rutube_foreign": {
-      "last_success": "2026-12-30",
+      "last_success": "2026-12-31",
       "state": "ok",
       "titles": 0
     }
   },
   "counts": {
-    "total": 25651,
-    "movies": 17992,
-    "series": 7659,
-    "foreign": 23811,
-    "direct": 1069,
-    "directMovies": 909,
+    "total": 25663,
+    "movies": 17999,
+    "series": 7664,
+    "foreign": 23822,
+    "direct": 1081,
+    "directMovies": 921,
     "directSeries": 160,
-    "foreignDirect": 681,
-    "free": 772,
-    "freeMovies": 646,
+    "foreignDirect": 692,
+    "free": 782,
+    "freeMovies": 656,
     "freeSeries": 126,
-    "foreignFree": 390,
-    "foreignIncludingCoproductions": 394,
-    "cardLinks": 1133,
-    "freeCardLinks": 811
+    "foreignFree": 399,
+    "foreignIncludingCoproductions": 403,
+    "cardLinks": 1151,
+    "freeCardLinks": 826
   },
   "metadata": {
-    "russianDescription": 11518,
-    "englishFallback": 1977,
-    "poster": 10942,
-    "cast": 5680,
-    "director": 4100,
-    "runtime": 7762,
-    "completeRussian": 5174,
-    "freeForeignWithRuntime": 259,
+    "russianDescription": 12331,
+    "englishFallback": 2093,
+    "poster": 11045,
+    "cast": 6098,
+    "director": 4496,
+    "runtime": 8236,
+    "completeRussian": 5198,
+    "freeForeignWithRuntime": 265,
     "castRechecked": 5848,
     "orderedCast": 5598,
     "castWithRoles": 5551
   },
-  "uniqueUrls": 1132,
-  "uniqueFreeUrls": 811,
+  "uniqueUrls": 1150,
+  "uniqueFreeUrls": 826,
   "providers": {
     "Okko": {
       "cards": 25,
@@ -70,8 +70,8 @@
       "freeUrls": 39
     },
     "Иви": {
-      "cards": 266,
-      "urls": 274,
+      "cards": 269,
+      "urls": 277,
       "freeCards": 0,
       "freeUrls": 0
     },
@@ -82,16 +82,22 @@
       "freeUrls": 0
     },
     "RUTUBE": {
-      "cards": 360,
-      "urls": 363,
-      "freeCards": 360,
-      "freeUrls": 363
+      "cards": 358,
+      "urls": 361,
+      "freeCards": 358,
+      "freeUrls": 361
     },
     "Okko · ТВ": {
       "cards": 1,
       "urls": 1,
       "freeCards": 0,
       "freeUrls": 0
+    },
+    "VK Видео": {
+      "cards": 56,
+      "urls": 56,
+      "freeCards": 56,
+      "freeUrls": 56
     },
     "Мосфильм": {
       "cards": 2,
@@ -105,17 +111,11 @@
       "freeCards": 0,
       "freeUrls": 0
     },
-    "VK Видео": {
-      "cards": 48,
-      "urls": 48,
-      "freeCards": 48,
-      "freeUrls": 48
-    },
     "Tvigle": {
-      "cards": 361,
-      "urls": 361,
-      "freeCards": 361,
-      "freeUrls": 361
+      "cards": 370,
+      "urls": 370,
+      "freeCards": 370,
+      "freeUrls": 370
     },
     "Wink · сезон 1": {
       "cards": 1,
@@ -124,7 +124,7 @@
       "freeUrls": 0
     }
   },
-  "update": "2026-12-30",
+  "update": "2026-12-31",
   "history": [
     {
       "date": "2026-12-27",
@@ -529,6 +529,109 @@
           "urls": 361,
           "freeCards": 361,
           "freeUrls": 361
+        },
+        "Wink · сезон 1": {
+          "cards": 1,
+          "urls": 1,
+          "freeCards": 0,
+          "freeUrls": 0
+        }
+      }
+    },
+    {
+      "date": "2026-12-31",
+      "counts": {
+        "total": 25663,
+        "movies": 17999,
+        "series": 7664,
+        "foreign": 23822,
+        "direct": 1081,
+        "directMovies": 921,
+        "directSeries": 160,
+        "foreignDirect": 692,
+        "free": 782,
+        "freeMovies": 656,
+        "freeSeries": 126,
+        "foreignFree": 399,
+        "foreignIncludingCoproductions": 403,
+        "cardLinks": 1151,
+        "freeCardLinks": 826
+      },
+      "metadata": {
+        "russianDescription": 12331,
+        "englishFallback": 2093,
+        "poster": 11045,
+        "cast": 6098,
+        "director": 4496,
+        "runtime": 8236,
+        "completeRussian": 5198,
+        "freeForeignWithRuntime": 265,
+        "castRechecked": 5848,
+        "orderedCast": 5598,
+        "castWithRoles": 5551
+      },
+      "uniqueUrls": 1150,
+      "uniqueFreeUrls": 826,
+      "providers": {
+        "Okko": {
+          "cards": 25,
+          "urls": 25,
+          "freeCards": 0,
+          "freeUrls": 0
+        },
+        "Wink": {
+          "cards": 55,
+          "urls": 55,
+          "freeCards": 39,
+          "freeUrls": 39
+        },
+        "Иви": {
+          "cards": 269,
+          "urls": 277,
+          "freeCards": 0,
+          "freeUrls": 0
+        },
+        "Кинопоиск": {
+          "cards": 1,
+          "urls": 1,
+          "freeCards": 0,
+          "freeUrls": 0
+        },
+        "RUTUBE": {
+          "cards": 358,
+          "urls": 361,
+          "freeCards": 358,
+          "freeUrls": 361
+        },
+        "Okko · ТВ": {
+          "cards": 1,
+          "urls": 1,
+          "freeCards": 0,
+          "freeUrls": 0
+        },
+        "VK Видео": {
+          "cards": 56,
+          "urls": 56,
+          "freeCards": 56,
+          "freeUrls": 56
+        },
+        "Мосфильм": {
+          "cards": 2,
+          "urls": 2,
+          "freeCards": 0,
+          "freeUrls": 0
+        },
+        "Смотрим": {
+          "cards": 1,
+          "urls": 1,
+          "freeCards": 0,
+          "freeUrls": 0
+        },
+        "Tvigle": {
+          "cards": 370,
+          "urls": 370,
+          "freeCards": 370,
+          "freeUrls": 370
         },
         "Wink · сезон 1": {
           "cards": 1,
