@@ -66,12 +66,27 @@ jobs:
               git push
             fi
           fi
+      - name: Refresh verified free links
+        if: github.event_name != 'push' && !inputs.publish_only && !inputs.tmdb_only
+        run: |
+          timeout 8m python3 free_sources.py || echo "Free sources temporarily unavailable; retaining previous snapshot"
+          git add free-watch.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh verified legal free links'
+            git push
+          fi
       - name: Prepare static site
         run: |
           # A queued push may refer to a commit older than a completed metadata run.
           # Publish the current committed main, not the event's original snapshot.
           git fetch origin main
           git reset --hard FETCH_HEAD
+          node watch_audit.cjs
+          git add watch-report.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='Bonsoir Olga catalogue' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Audit published watch links'
+            git push
+          fi
           mkdir -p _site
           cp index.html catalogue-extra.js catalogue-details.js .nojekyll *.webp *.json _site/
           if compgen -G '*.png' > /dev/null; then cp *.png _site/; fi
