@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T12:21:10.792Z",
+  "generatedAt": "2027-01-01T12:23:17.296Z",
   "date": "2027-01-01",
   "sourceUpdated": "2027-01-01",
   "sourceStatus": {
@@ -11,7 +11,7 @@
     "vk": {
       "last_success": "2027-01-01",
       "state": "ok",
-      "titles": 60
+      "titles": 62
     },
     "rutube_foreign": {
       "last_success": "2027-01-01",
@@ -45,8 +45,8 @@
     "freeSeries": 10,
     "foreignFree": 77,
     "foreignIncludingCoproductions": 81,
-    "cardLinks": 831,
-    "freeCardLinks": 501
+    "cardLinks": 833,
+    "freeCardLinks": 503
   },
   "metadata": {
     "russianDescription": 15834,
@@ -61,8 +61,8 @@
     "orderedCast": 8097,
     "castWithRoles": 8027
   },
-  "uniqueUrls": 830,
-  "uniqueFreeUrls": 501,
+  "uniqueUrls": 832,
+  "uniqueFreeUrls": 503,
   "providers": {
     "Okko": {
       "cards": 25,
@@ -101,10 +101,10 @@
       "freeUrls": 0
     },
     "VK Видео": {
-      "cards": 60,
-      "urls": 60,
-      "freeCards": 60,
-      "freeUrls": 60
+      "cards": 62,
+      "urls": 62,
+      "freeCards": 62,
+      "freeUrls": 62
     },
     "Мосфильм": {
       "cards": 2,
@@ -652,8 +652,8 @@
         "freeSeries": 10,
         "foreignFree": 77,
         "foreignIncludingCoproductions": 81,
-        "cardLinks": 831,
-        "freeCardLinks": 501
+        "cardLinks": 833,
+        "freeCardLinks": 503
       },
       "metadata": {
         "russianDescription": 15834,
@@ -668,8 +668,8 @@
         "orderedCast": 8097,
         "castWithRoles": 8027
       },
-      "uniqueUrls": 830,
-      "uniqueFreeUrls": 501,
+      "uniqueUrls": 832,
+      "uniqueFreeUrls": 503,
       "providers": {
         "Okko": {
           "cards": 25,
@@ -708,10 +708,10 @@
           "freeUrls": 0
         },
         "VK Видео": {
-          "cards": 60,
-          "urls": 60,
-          "freeCards": 60,
-          "freeUrls": 60
+          "cards": 62,
+          "urls": 62,
+          "freeCards": 62,
+          "freeUrls": 62
         },
         "Мосфильм": {
           "cards": 2,
